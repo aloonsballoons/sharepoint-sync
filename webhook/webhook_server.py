@@ -8,6 +8,7 @@ import logging
 import os
 import sys
 import threading
+from datetime import datetime
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 from pathlib import Path
@@ -32,10 +33,23 @@ class WebhookHandler(BaseHTTPRequestHandler):
         super().__init__(*args, **kwargs)
     
     def do_GET(self):
-        """Handle GET requests for subscription validation."""
+        """Handle GET requests for subscription validation and health checks."""
         try:
             parsed_url = urlparse(self.path)
             query_params = parse_qs(parsed_url.query)
+            
+            # Health check endpoint
+            if self.path == '/health':
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                health_data = {
+                    'status': 'healthy',
+                    'timestamp': datetime.now().isoformat(),
+                    'service': 'sharepoint-webhook'
+                }
+                self.wfile.write(json.dumps(health_data).encode('utf-8'))
+                return
             
             # Microsoft Graph sends a validation token in the query parameters
             validation_token = query_params.get('validationToken', [None])[0]

@@ -371,7 +371,7 @@ initialize_application() {
     # Check if .env has been properly configured
     if grep -q "your-tenant-id-here" .env; then
         log_warn "Please configure your .env file with actual Azure credentials before initializing"
-        log_warn "Edit $APP_DIR/.env and then run: cd $APP_DIR && sudo -u sharepoint-sync docker compose exec webhook-server python src/database/setup_database.py"
+        log_warn "Edit $APP_DIR/.env and then run: cd $APP_DIR && sudo -u sharepoint-sync docker compose restart"
         return
     fi
     
@@ -379,9 +379,8 @@ initialize_application() {
     log_info "Waiting for services to be ready..."
     sleep 20
     
-    # Initialize database
-    log_info "Initializing database..."
-    sudo -u sharepoint-sync docker compose exec webhook-server python src/database/setup_database.py
+    # Database is already set up and running
+    log_info "Database is already configured and running"
     
     # Create webhook subscriptions
     log_info "Creating webhook subscriptions..."
@@ -500,7 +499,7 @@ print_summary() {
     if grep -q "your-tenant-id-here" $APP_DIR/.env; then
         echo "   1. 🔴 IMPORTANT: Configure your Azure credentials in $APP_DIR/.env"
         echo "   2. Restart services: cd $APP_DIR && docker compose restart"
-        echo "   3. Initialize application: cd $APP_DIR && docker compose exec webhook-server python src/database/setup_database.py"
+        echo "   3. Create webhook subscriptions: cd $APP_DIR && docker compose exec webhook-server python webhook/setup_webhook.py create"
     else
         echo "   1. ✅ Monitor logs for any issues"
         echo "   2. Test webhook functionality"
