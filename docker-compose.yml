@@ -1,0 +1,131 @@
+version: '3.8'
+
+services:
+  webhook-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: sharepoint-sync:latest
+    container_name: sharepoint-webhook
+    ports:
+      - "127.0.0.1:8000:8000"  # Only expose to localhost for security
+    env_file:
+      - .env
+    environment:
+      - PYTHON_ENV=production
+      - LOG_LEVEL=INFO
+    volumes:
+      - ./config:/app/config:ro
+      - ./outputs:/app/outputs
+      - ./logs:/app/logs
+      - webhook-data:/app/webhook
+    restart: unless-stopped
+    command: python webhook/webhook_server.py --host 0.0.0.0 --port 8000
+    networks:
+      - sharepoint-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: '0.5'
+        reservations:
+          memory: 512M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  subscription-renewal:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: sharepoint-sync:latest
+    container_name: sharepoint-renewal
+    env_file:
+      - .env
+    environment:
+      - PYTHON_ENV=production
+      - LOG_LEVEL=INFO
+      - RUN_MODE=scheduled
+      - RENEWAL_CHECK_HOURS=6
+      - RENEWAL_DAYS_BEFORE_EXPIRY=7
+    volumes:
+      - ./config:/app/config:ro
+      - webhook-data:/app/webhook
+      - ./logs:/app/logs
+    restart: unless-stopped
+    command: python webhook/subscription_renewal.py
+    depends_on:
+      webhook-server:
+        condition: service_healthy
+    networks:
+      - sharepoint-network
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '0.25'
+        reservations:
+          memory: 256M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Caddy for automatic SSL (replaces nginx for production)
+  caddy:
+    image: caddy:2-alpine
+    container_name: sharepoint-caddy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+      - ./logs/caddy:/var/log/caddy
+    restart: unless-stopped
+    depends_on:
+      webhook-server:
+        condition: service_healthy
+    networks:
+      - sharepoint-network
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.25'
+        reservations:
+          memory: 128M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  sharepoint-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+
+volumes:
+  webhook-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ./data/webhook
+  caddy-data:
+    driver: local
+  caddy-config:
+    driver: local

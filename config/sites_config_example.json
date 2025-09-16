@@ -1,0 +1,25 @@
+{
+  "sites": [
+    {
+      "url": "https://your-tenant.sharepoint.com/sites/YourSite",
+      "paths": [
+        "/"
+      ],
+      "name": "Your Site Name",
+      "description": "Description of your SharePoint site",
+      "table_config": {
+        "target_table": "your_documents_table",
+        "auto_create": true,
+        "description": "All documents from your SharePoint site"
+      }
+    }
+  ],
+  "output_settings": {
+    "export_json": true,
+    "export_csv": true,
+    "output_dir": "outputs/your_site_extraction"
+  },
+  "sync_settings": {
+    "enable_webhooks": true
+  }
+}

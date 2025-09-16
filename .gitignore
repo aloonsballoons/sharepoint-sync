@@ -1,0 +1,78 @@
+# Environment variables
+.env
+.env.local
+.env.production
+.env.staging
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual environments
+venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Cache directories
+cache/
+.cache/
+
+# Output directories (may contain sensitive data)
+outputs/
+
+# Temporary files
+*.tmp
+*.temp
+
+# Claude AI
+.claude/
+
+# Deployment and configuration files
+DIGITALOCEAN_DEPLOYMENT.md
+PRODUCTION_DEPLOYMENT.md
+config/sites_config.json
+
+# Keep example files but ignore actual configs
+!config/sites_config_example.json
+!env.example
