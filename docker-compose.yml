@@ -5,7 +5,7 @@ services:
       dockerfile: Dockerfile
     container_name: sharepoint-webhook
     ports:
-      - "8000:8000"  # Expose directly for webhook access
+      - "8000:8000"  # Internal HTTP port
     env_file:
       - .env
     environment:
@@ -36,6 +36,22 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: sharepoint-caddy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - webhook-server
+    restart: unless-stopped
+    networks:
+      - sharepoint-network
 
   subscription-renewal:
     build:
@@ -82,3 +98,8 @@ networks:
 volumes:
   webhook-data:
     driver: local
+  caddy-data:
+    driver: local
+  caddy-config:
+    driver: local
+
