@@ -76,3 +76,9 @@ config/sites_config.json
 # Keep example files but ignore actual configs
 !config/sites_config_example.json
 !env.example
+
+# SSH keys
+ssh
+ssh.pub
+*.pem
+*.key
