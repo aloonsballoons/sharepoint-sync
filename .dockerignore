@@ -1,0 +1,50 @@
+# Environment example files (keep actual .env for containers)
+env.example
+
+# Git
+.git
+.gitignore
+
+# Documentation
+*.md
+README.md
+
+# Cache and temporary files
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.so
+.pytest_cache/
+.coverage
+.cache/
+.mypy_cache/
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+logs/
+*.log
+
+# Outputs
+outputs/
+cache/
+
+# Docker build files (not needed in containers)
+Dockerfile
+docker-compose.yml
+.dockerignore
+
+# Deployment and documentation files (not needed in containers)
+deploy_production.sh
+PRODUCTION_DEPLOYMENT.md
+DIGITALOCEAN_DEPLOYMENT.md

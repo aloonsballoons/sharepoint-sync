@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse, quote
 from pathlib import Path
 import logging
+from dotenv import load_dotenv
 
 # Add parent directory to path to import existing modules
 sys.path.append(str(Path(__file__).parent.parent))
@@ -433,6 +434,10 @@ class SubscriptionManager:
 
 def main():
     """Main entry point for creating subscriptions."""
+    # Load environment variables from .env file
+    env_path = Path(__file__).parent.parent / '.env'
+    load_dotenv(env_path)
+    
     webhook_url = os.environ.get('WEBHOOK_NOTIFICATION_URL')
     client_state = os.environ.get('WEBHOOK_CLIENT_STATE')
     config_path = os.environ.get('CONFIG_PATH', 'config/sites_config.json')

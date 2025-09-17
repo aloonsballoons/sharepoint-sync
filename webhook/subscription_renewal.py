@@ -7,10 +7,18 @@ Runs periodically to renew subscriptions before they expire.
 import json
 import time
 import os
+import sys
 from datetime import datetime, timedelta, timezone
 import logging
 import schedule
+from pathlib import Path
+from dotenv import load_dotenv
+
+# Add parent directory to path for imports
+sys.path.append(str(Path(__file__).parent.parent))
+
 from create_subscription import SubscriptionManager
+from src.auth.graph_auth import GraphAuthenticator
 from src.utils.timezone_utils import get_aest_now, parse_sharepoint_timestamp, AEST
 
 logging.basicConfig(
@@ -24,18 +32,20 @@ logger = logging.getLogger(__name__)
 class SubscriptionRenewalService:
     """Service to automatically renew Graph API subscriptions."""
     
-    def __init__(self, access_token, config_path='config/sites_config.json', 
+    def __init__(self, authenticator, config_path='config/sites_config.json', 
                  renewal_days_before_expiry=7):
         """
         Initialize renewal service.
         
         Args:
-            access_token: Microsoft Graph API access token
+            authenticator: GraphAuthenticator instance for token management
             config_path: Path to sites configuration file
             renewal_days_before_expiry: Days before expiry to trigger renewal
         """
+        self.authenticator = authenticator
         self.manager = SubscriptionManager(
-            access_token=access_token,
+            authenticator=authenticator,
+            webhook_url="",  # Not needed for renewal operations
             config_path=config_path
         )
         self.renewal_threshold = timedelta(days=renewal_days_before_expiry)
@@ -156,26 +166,47 @@ class SubscriptionRenewalService:
 
 def main():
     """Main entry point."""
-    access_token = os.environ.get('GRAPH_ACCESS_TOKEN')
+    # Load environment variables
+    env_path = Path(__file__).parent.parent / '.env'
+    load_dotenv(env_path)
+    
+    # Get configuration from environment
     config_path = os.environ.get('CONFIG_PATH', 'config/sites_config.json')
     check_interval = int(os.environ.get('RENEWAL_CHECK_HOURS', '24'))
     renewal_days = int(os.environ.get('RENEWAL_DAYS_BEFORE_EXPIRY', '7'))
     run_mode = os.environ.get('RUN_MODE', 'once')
     
-    if not access_token:
-        logger.error("GRAPH_ACCESS_TOKEN environment variable not set")
+    # Initialize authenticator
+    tenant_id = os.getenv('AZURE_TENANT_ID')
+    client_id = os.getenv('AZURE_CLIENT_ID')
+    client_secret = os.getenv('AZURE_CLIENT_SECRET')
+    
+    if not all([tenant_id, client_id, client_secret]):
+        logger.error("Missing Azure credentials in environment variables")
+        logger.error("Required: AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET")
         return
     
-    service = SubscriptionRenewalService(
-        access_token=access_token,
-        config_path=config_path,
-        renewal_days_before_expiry=renewal_days
-    )
-    
-    if run_mode == 'scheduled':
-        service.run_scheduled(check_interval)
-    else:
-        service.run_once()
+    try:
+        authenticator = GraphAuthenticator(
+            tenant_id=tenant_id,
+            client_id=client_id,
+            client_secret=client_secret
+        )
+        
+        service = SubscriptionRenewalService(
+            authenticator=authenticator,
+            config_path=config_path,
+            renewal_days_before_expiry=renewal_days
+        )
+        
+        if run_mode == 'scheduled':
+            service.run_scheduled(check_interval)
+        else:
+            service.run_once()
+            
+    except Exception as e:
+        logger.error(f"Failed to initialize subscription renewal service: {e}")
+        return
 
 
 if __name__ == '__main__':

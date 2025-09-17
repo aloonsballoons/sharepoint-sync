@@ -134,7 +134,7 @@ setup_directories() {
     log_step "Setting up application directories..."
     
     # Create application directory structure
-    mkdir -p $APP_DIR/{data/webhook,logs/caddy,config}
+    mkdir -p $APP_DIR/{data/webhook,logs,config}
     
     # Set ownership
     chown -R sharepoint-sync:sharepoint-sync $APP_DIR
@@ -165,106 +165,27 @@ create_env_file() {
     if [ -f .env ]; then
         log_info "Found existing .env file, copying to deployment directory..."
         cp .env $APP_DIR/.env
+        
+        # Update webhook URL with provided domain if placeholder exists
+        if grep -q "DOMAIN_PLACEHOLDER" $APP_DIR/.env; then
+            sed -i "s/DOMAIN_PLACEHOLDER/$DOMAIN_NAME/g" $APP_DIR/.env
+            log_info "Updated webhook URL with domain: $DOMAIN_NAME"
+        fi
+        
+        # Set proper permissions
+        chown sharepoint-sync:sharepoint-sync $APP_DIR/.env
+        chmod 600 $APP_DIR/.env
+        
+        log_info "✓ Environment configuration ready"
     else
-        log_warn "No .env file found. Creating template..."
-        cat > $APP_DIR/.env << 'EOF'
-# Azure App Registration - UPDATE THESE VALUES
-AZURE_TENANT_ID=your-tenant-id-here
-AZURE_CLIENT_ID=your-client-id-here
-AZURE_CLIENT_SECRET=your-client-secret-here
-
-# Database - UPDATE WITH YOUR DATABASE URL
-DATABASE_URL=postgresql://user:password@host:port/database
-
-# Webhook Configuration - WILL BE SET AUTOMATICALLY
-WEBHOOK_NOTIFICATION_URL=https://DOMAIN_PLACEHOLDER/webhook
-
-# OCR Configuration (Optional)
-OCR_TYPE=azure
-AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT=your-endpoint-here
-AZURE_DOCUMENT_INTELLIGENCE_KEY=your-key-here
-
-# Production Settings
-PYTHON_ENV=production
-LOG_LEVEL=INFO
-EOF
-        
-        log_warn "Template .env file created at $APP_DIR/.env"
-        log_warn "Please edit this file with your actual configuration before starting services"
+        log_error "No .env file found in current directory!"
+        log_error "Please create a .env file with your configuration before running this script."
+        log_error "You can copy env.example to .env and edit it with your values."
+        exit 1
     fi
-    
-    # Update webhook URL with provided domain
-    sed -i "s/DOMAIN_PLACEHOLDER/$DOMAIN_NAME/g" $APP_DIR/.env
-    
-    # Set proper permissions
-    chown sharepoint-sync:sharepoint-sync $APP_DIR/.env
-    chmod 600 $APP_DIR/.env
-    
-    log_info "✓ Environment configuration ready"
 }
 
-create_caddyfile() {
-    log_step "Creating Caddy configuration..."
-    
-    cat > $APP_DIR/Caddyfile << EOF
-# Caddyfile for SharePoint Sync System
-# Replace 'your-domain.com' with your actual domain
-
-$DOMAIN_NAME {
-    # Reverse proxy for webhook endpoint
-    reverse_proxy /webhook webhook-server:8000 {
-        header_up X-Real-IP {remote_host}
-        header_up X-Forwarded-For {remote_host}
-        header_up X-Forwarded-Proto {scheme}
-    }
-    
-    # Health check endpoint
-    reverse_proxy /health webhook-server:8000
-    
-    # Enable compression
-    encode gzip
-    
-    # Security headers
-    header {
-        # Security headers
-        X-Content-Type-Options "nosniff"
-        X-Frame-Options "DENY"
-        X-XSS-Protection "1; mode=block"
-        Referrer-Policy "strict-origin-when-cross-origin"
-        Content-Security-Policy "default-src 'self'"
-        
-        # Remove server header
-        -Server
-    }
-    
-    # Logging
-    log {
-        output file /var/log/caddy/access.log {
-            roll_size 10mb
-            roll_keep 5
-        }
-        format json
-    }
-    
-    # Rate limiting (optional - uncomment if needed)
-    # rate_limit {
-    #     zone webhook {
-    #         key {remote_host}
-    #         events 100
-    #         window 1m
-    #     }
-    # }
-}
-
-# Health check endpoint for monitoring (optional)
-:8080 {
-    respond /healthz "OK" 200
-}
-EOF
-    
-    chown sharepoint-sync:sharepoint-sync $APP_DIR/Caddyfile
-    log_info "✓ Caddy configuration created for domain: $DOMAIN_NAME"
-}
+# Caddy configuration removed - not being used in current deployment
 
 copy_application_files() {
     log_step "Copying application files..."
@@ -375,20 +296,92 @@ initialize_application() {
         return
     fi
     
-    # Wait for services to be ready
-    log_info "Waiting for services to be ready..."
-    sleep 20
+    # Wait for webhook server to be fully ready by checking health endpoint
+    log_info "Waiting for webhook server to be ready..."
+    MAX_RETRIES=30
+    RETRY_COUNT=0
+    
+    while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
+        if sudo -u sharepoint-sync docker compose exec webhook-server curl -f -s http://localhost:8000/health > /dev/null 2>&1; then
+            log_info "Webhook server is ready!"
+            break
+        fi
+        RETRY_COUNT=$((RETRY_COUNT + 1))
+        log_info "Waiting for webhook server... (attempt $RETRY_COUNT/$MAX_RETRIES)"
+        sleep 5
+    done
+    
+    if [ $RETRY_COUNT -eq $MAX_RETRIES ]; then
+        log_error "Webhook server failed to become ready. Check logs with: docker compose logs webhook-server"
+        return 1
+    fi
     
     # Database is already set up and running
     log_info "Database is already configured and running"
     
     # Create webhook subscriptions
     log_info "Creating webhook subscriptions..."
-    sudo -u sharepoint-sync docker compose exec webhook-server python webhook/setup_webhook.py create
+    if ! sudo -u sharepoint-sync docker compose exec webhook-server python webhook/create_subscription.py; then
+        log_error "Failed to create subscriptions. Check logs for details."
+        log_info "You can retry with: cd $APP_DIR && sudo -u sharepoint-sync docker compose exec webhook-server python webhook/create_subscription.py"
+    else
+        log_info "✓ Webhook subscriptions created successfully"
+    fi
     
     # Initialize delta tokens
     log_info "Initializing delta tokens..."
-    sudo -u sharepoint-sync docker compose exec webhook-server python webhook/initialize_delta.py
+    if [ -f "$APP_DIR/webhook/initialize_delta.py" ]; then
+        if ! sudo -u sharepoint-sync docker compose exec webhook-server python webhook/initialize_delta.py; then
+            log_warn "Failed to initialize delta tokens. This may be normal if no documents exist yet."
+        else
+            log_info "✓ Delta tokens initialized successfully"
+        fi
+    else
+        log_info "Creating delta token initialization script..."
+        cat > $APP_DIR/webhook/initialize_delta.py << 'EOF'
+#!/usr/bin/env python3
+"""Initialize delta tokens for configured SharePoint sites."""
+
+import os
+import sys
+from pathlib import Path
+from dotenv import load_dotenv
+
+# Add parent directory to path
+sys.path.append(str(Path(__file__).parent.parent))
+
+from src.auth.graph_auth import GraphAuthenticator
+from src.services.delta_sync_service import DeltaSyncService
+
+def main():
+    # Load environment variables
+    load_dotenv()
+    
+    # Initialize services
+    authenticator = GraphAuthenticator(
+        tenant_id=os.getenv('AZURE_TENANT_ID'),
+        client_id=os.getenv('AZURE_CLIENT_ID'),
+        client_secret=os.getenv('AZURE_CLIENT_SECRET')
+    )
+    
+    delta_service = DeltaSyncService(authenticator)
+    
+    # Initialize delta tokens for all configured sites
+    print("Initializing delta tokens for all configured sites...")
+    delta_service.initialize_all_sites()
+    print("Delta token initialization complete!")
+
+if __name__ == '__main__':
+    main()
+EOF
+        chown sharepoint-sync:sharepoint-sync $APP_DIR/webhook/initialize_delta.py
+        chmod +x $APP_DIR/webhook/initialize_delta.py
+        
+        # Try to run the newly created script
+        if ! sudo -u sharepoint-sync docker compose exec webhook-server python webhook/initialize_delta.py; then
+            log_warn "Delta token initialization can be run later when documents are available"
+        fi
+    fi
     
     log_info "✓ Application initialized"
 }
@@ -422,9 +415,6 @@ echo ""
 echo "=== Recent Logs (Last 10 lines) ==="
 echo "--- Webhook Server ---"
 docker compose logs webhook-server --tail=10
-echo ""
-echo "--- Caddy ---"
-docker compose logs caddy --tail=10
 EOF
     
     chmod +x $APP_DIR/monitor.sh
@@ -492,8 +482,8 @@ print_summary() {
     echo "   Manual backup: $APP_DIR/backup.sh"
     echo ""
     echo "📊 Webhook Management:"
-    echo "   List subscriptions: cd $APP_DIR && docker compose exec webhook-server python webhook/setup_webhook.py list"
-    echo "   Renew subscriptions: cd $APP_DIR && docker compose exec webhook-server python webhook/setup_webhook.py renew"
+    echo "   List subscriptions: cd $APP_DIR && docker compose exec webhook-server python webhook/create_subscription.py list"
+    echo "   Renew subscriptions: cd $APP_DIR && docker compose exec webhook-server python webhook/subscription_renewal.py"
     echo ""
     echo "⚠️  Next Steps:"
     if grep -q "your-tenant-id-here" $APP_DIR/.env; then
@@ -518,7 +508,6 @@ main() {
     echo "This script will deploy the SharePoint Sync system on DigitalOcean using Docker."
     echo "The deployment includes:"
     echo "  • Docker with compose"
-    echo "  • Automated SSL with Caddy"
     echo "  • Firewall configuration"
     echo "  • Application deployment"
     echo "  • Monitoring setup"
@@ -538,7 +527,6 @@ main() {
     create_app_user
     setup_directories
     create_env_file
-    create_caddyfile
     copy_application_files
     build_docker_images
     setup_dns_verification

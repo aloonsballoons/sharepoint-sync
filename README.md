@@ -290,7 +290,6 @@ For production deployments, ensure your `.env` file includes:
 
 ```env
 # Production settings
-PYTHON_ENV=production
 LOG_LEVEL=INFO
 
 # Webhook URL with your domain
