@@ -1,4 +1,4 @@
-170.64.227.251 {
+{$WEBHOOK_DOMAIN} {
     reverse_proxy webhook-server:8000
     
     # Enable automatic HTTPS

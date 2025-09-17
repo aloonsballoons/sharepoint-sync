@@ -10,6 +10,7 @@ services:
       - .env
     environment:
       - LOG_LEVEL=INFO
+      - WEBHOOK_NOTIFICATION_URL=https://${WEBHOOK_DOMAIN}/webhook
     volumes:
       - ./config:/app/config:ro
       - ./outputs:/app/outputs
@@ -39,6 +40,8 @@ services:
 
   caddy:
     image: caddy:2-alpine
+    env_file:
+    - .env
     container_name: sharepoint-caddy
     ports:
       - "80:80"
