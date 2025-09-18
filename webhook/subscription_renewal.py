@@ -17,7 +17,7 @@ from dotenv import load_dotenv
 # Add parent directory to path for imports
 sys.path.append(str(Path(__file__).parent.parent))
 
-from create_subscription import SubscriptionManager
+from webhook.create_subscription import SubscriptionManager
 from src.auth.graph_auth import GraphAuthenticator
 from src.utils.timezone_utils import get_aest_now, parse_sharepoint_timestamp, AEST
 
@@ -32,20 +32,21 @@ logger = logging.getLogger(__name__)
 class SubscriptionRenewalService:
     """Service to automatically renew Graph API subscriptions."""
     
-    def __init__(self, authenticator, config_path='config/sites_config.json', 
+    def __init__(self, authenticator, webhook_url, config_path='config/sites_config.json', 
                  renewal_days_before_expiry=7):
         """
         Initialize renewal service.
         
         Args:
             authenticator: GraphAuthenticator instance for token management
+            webhook_url: Public URL where webhook server is listening
             config_path: Path to sites configuration file
             renewal_days_before_expiry: Days before expiry to trigger renewal
         """
         self.authenticator = authenticator
         self.manager = SubscriptionManager(
             authenticator=authenticator,
-            webhook_url="",  # Not needed for renewal operations
+            webhook_url=webhook_url,
             config_path=config_path
         )
         self.renewal_threshold = timedelta(days=renewal_days_before_expiry)
@@ -176,6 +177,12 @@ def main():
     renewal_days = int(os.environ.get('RENEWAL_DAYS_BEFORE_EXPIRY', '7'))
     run_mode = os.environ.get('RUN_MODE', 'once')
     
+    # Get webhook URL from environment
+    webhook_url = os.getenv('WEBHOOK_NOTIFICATION_URL')
+    if not webhook_url:
+        logger.error("Missing WEBHOOK_NOTIFICATION_URL environment variable")
+        return
+    
     # Initialize authenticator
     tenant_id = os.getenv('AZURE_TENANT_ID')
     client_id = os.getenv('AZURE_CLIENT_ID')
@@ -195,6 +202,7 @@ def main():
         
         service = SubscriptionRenewalService(
             authenticator=authenticator,
+            webhook_url=webhook_url,
             config_path=config_path,
             renewal_days_before_expiry=renewal_days
         )
