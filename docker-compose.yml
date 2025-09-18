@@ -9,7 +9,6 @@ services:
     env_file:
       - .env
     environment:
-      - LOG_LEVEL=INFO
       - WEBHOOK_NOTIFICATION_URL=https://${WEBHOOK_DOMAIN}/webhook
     volumes:
       - ./config:/app/config:ro
@@ -64,10 +63,7 @@ services:
     env_file:
       - .env
     environment:
-      - LOG_LEVEL=INFO
-      - RUN_MODE=scheduled
-      - RENEWAL_CHECK_HOURS=6
-      - RENEWAL_DAYS_BEFORE_EXPIRY=7
+      - WEBHOOK_NOTIFICATION_URL=https://${WEBHOOK_DOMAIN}/webhook
     volumes:
       - ./config:/app/config:ro
       - webhook-data:/app/webhook
