@@ -19,9 +19,12 @@ A comprehensive system for extracting, processing, and synchronizing documents f
 - [Quick Start](#quick-start)
 - [Configuration](#configuration)
 - [Usage](#usage)
-- [Deployment](#deployment)
+- [Production Deployment](#production-deployment)
 - [API Reference](#api-reference)
 - [Development](#development)
+- [Monitoring](#monitoring)
+- [Security](#security)
+- [Troubleshooting](#troubleshooting)
 - [Contributing](#contributing)
 
 ## 🏗️ Architecture
@@ -48,6 +51,12 @@ The system consists of several key components:
 4. **Subscription Management** (`webhook/subscription_renewal.py`)
    - Automatically renews webhook subscriptions
    - Maintains active connections to Microsoft Graph
+   - Runs as a separate service in production
+
+5. **Document Processor** (`webhook/document_processor.py`)
+   - Processes incoming document change notifications
+   - Triggers incremental document extraction
+   - Handles document updates, creates, and deletes
 
 ### File Extractors
 
@@ -63,6 +72,7 @@ The system consists of several key components:
 
 - **Azure Document Intelligence**: Cloud-based OCR service
 - **Mistral OCR**: Alternative OCR provider with advanced capabilities
+- **OCR Caching**: Content-based caching to reduce API calls (configurable via `OCR_CACHE_DIR`)
 
 ## 🚀 Quick Start
 
@@ -118,7 +128,7 @@ The system consists of several key components:
 
 3. **Setup webhook subscriptions**
    ```bash
-   python webhook/setup_webhook.py create
+   ACTION=create python webhook/create_subscription.py
    ```
 
 ## ⚙️ Configuration
@@ -137,12 +147,26 @@ AZURE_CLIENT_SECRET=your-client-secret
 DATABASE_URL=postgresql://user:pass@host:port/dbname
 
 # Webhook Configuration
-WEBHOOK_NOTIFICATION_URL=https://your-domain.com/webhook
+# Single source of truth for your domain used by Caddy and the app
+WEBHOOK_DOMAIN=yourdomain.com
 
 # OCR Configuration
 OCR_TYPE=azure
 AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT=https://your-region.cognitiveservices.azure.com/
-AZURE_DOCUMENT_INTELLIGENCE_KEY=your-key
+AZURE_DOCUMENT_INTELLIGENCE_KEY=your-document-intelligence-key
+
+# Optional: Mistral OCR (alternative to Azure)
+MISTRAL_API_KEY=your-mistral-api-key
+
+# Application Settings
+LOG_LEVEL=INFO
+
+# Subscription Renewal Settings
+RENEWAL_CHECK_HOURS=6
+RENEWAL_DAYS_BEFORE_EXPIRY=7
+
+# Optional: OCR Cache Configuration
+# OCR_CACHE_DIR=/tmp/ocr_cache
 ```
 
 ### Sites Configuration
@@ -213,16 +237,13 @@ Manage webhook subscriptions:
 
 ```bash
 # Create subscriptions
-python webhook/setup_webhook.py create
+ACTION=create python webhook/create_subscription.py
 
 # List active subscriptions
-python webhook/setup_webhook.py list
+ACTION=list python webhook/create_subscription.py
 
 # Renew subscriptions
-python webhook/setup_webhook.py renew
-
-# Delete subscriptions
-python webhook/setup_webhook.py delete
+ACTION=renew python webhook/create_subscription.py
 ```
 
 ### Subscription Renewal Service
@@ -239,23 +260,62 @@ python webhook/subscription_renewal.py --continuous
 
 ## 🌐 Production Deployment
 
-### Docker Deployment
+The system supports two deployment methods: automated deployment script or manual Docker Compose setup.
 
-The recommended way to deploy the SharePoint Sync Pipeline is using Docker Compose, which provides:
+### Deployment Options
 
-- **Containerized Services**: Isolated and consistent environments
-- **Automatic SSL**: Caddy reverse proxy with Let's Encrypt certificates
-- **Service Orchestration**: Coordinated startup and health checks
-- **Easy Scaling**: Simple horizontal scaling with multiple containers
+#### Option 1: Automated Deployment Script (Recommended for DigitalOcean)
 
-#### Prerequisites
+The `deploy.sh` script automates the entire deployment process on a fresh Ubuntu server:
 
+**Features:**
+- Automatic Docker and Docker Compose installation
+- System configuration and security setup
+- Firewall configuration
+- Application deployment and initialization
+- Monitoring and backup scripts
+
+**Usage:**
+```bash
+# Clone the repository
+git clone https://github.com/Inlogic-Engineering-Team/Sharepoint-sync-pipeline.git
+cd sharepoint-sync-pipeline
+
+# Prepare your .env file
+cp env.example .env
+# Edit .env with your configuration
+
+# Run deployment script (as root/sudo)
+sudo ./deploy.sh
+```
+
+The script will prompt you for:
+- Domain name for the webhook endpoint
+- Confirmation before proceeding
+
+**What it does:**
+1. Installs Docker and Docker Compose
+2. Configures firewall (SSH, HTTP, HTTPS)
+3. Creates application user (`sharepoint-sync`)
+4. Sets up directories and permissions
+5. Copies application files to `/opt/sharepoint-sync`
+6. Builds and starts Docker containers
+7. Initializes webhook subscriptions
+8. Sets up monitoring and backup scripts
+
+**See also:** `PRODUCTION_DEPLOYMENT.md` for detailed production deployment guide
+
+#### Option 2: Manual Docker Compose Deployment
+
+For servers already configured with Docker:
+
+**Prerequisites:**
 - Docker and Docker Compose installed
 - Domain name pointing to your server
 - Azure App Registration configured
 - PostgreSQL database accessible
 
-#### Quick Deployment
+**Quick Deployment:**
 
 1. **Clone and Configure**
    ```bash
@@ -264,7 +324,7 @@ The recommended way to deploy the SharePoint Sync Pipeline is using Docker Compo
    
    # Configure environment
    cp env.example .env
-   # Edit .env with your configuration
+   # Edit .env with your configuration (set WEBHOOK_DOMAIN)
    ```
 
 2. **Start Services**
@@ -274,32 +334,49 @@ The recommended way to deploy the SharePoint Sync Pipeline is using Docker Compo
 
 3. **Initialize Application**
    ```bash
-   docker-compose exec webhook-server python webhook/setup_webhook.py create
+   docker-compose exec webhook-server bash -c "ACTION=create python webhook/create_subscription.py"
    docker-compose exec webhook-server python webhook/initialize_delta.py
    ```
 
-#### Services Included
+### Docker Services
 
-- **webhook-server**: Main webhook server and API
-- **subscription-renewal**: Automatic subscription renewal service  
-- **caddy**: Reverse proxy with automatic SSL certificates
+The `docker-compose.yml` includes three services:
 
-#### Production Configuration
+- **webhook-server**: Main webhook server and API (port 8000 internally)
+- **subscription-renewal**: Automatic subscription renewal service
+- **caddy**: Reverse proxy with automatic SSL certificates (ports 80/443)
+
+**Caddy Configuration:**
+- Automatically provisions SSL certificates via Let's Encrypt
+- Routes HTTPS traffic to the webhook server
+- Uses `Caddyfile` for configuration (required for deployment)
+- Reads `WEBHOOK_DOMAIN` from `.env` file
+
+### Production Configuration
 
 For production deployments, ensure your `.env` file includes:
 
 ```env
-# Production settings
-LOG_LEVEL=INFO
-
-# Webhook URL with your domain
-WEBHOOK_NOTIFICATION_URL=https://your-domain.com/webhook
+# Azure credentials
+AZURE_TENANT_ID=your-tenant-id
+AZURE_CLIENT_ID=your-client-id
+AZURE_CLIENT_SECRET=your-client-secret
 
 # Database connection
 DATABASE_URL=postgresql://user:pass@host:port/dbname
+
+# Webhook domain (used by Caddy)
+WEBHOOK_DOMAIN=yourdomain.com
+
+# Production settings
+LOG_LEVEL=INFO
+
+# Subscription renewal settings
+RENEWAL_CHECK_HOURS=6
+RENEWAL_DAYS_BEFORE_EXPIRY=7
 ```
 
-#### Monitoring and Maintenance
+### Monitoring and Maintenance
 
 ```bash
 # Check service status
@@ -307,23 +384,32 @@ docker-compose ps
 
 # View logs
 docker-compose logs -f webhook-server
+docker-compose logs -f subscription-renewal
+docker-compose logs -f caddy
 
 # Restart services
 docker-compose restart
 
 # Update and redeploy
+cd /opt/sharepoint-sync  # or your deployment directory
 docker-compose pull
-docker-compose up -d
+docker-compose up -d --build
+
+# Check health endpoint
+curl https://yourdomain.com/health
 ```
+
+### Additional Documentation
+
+- **`PRODUCTION_DEPLOYMENT.md`**: Detailed production deployment guide with Nginx configuration
+- **`deploy.sh`**: Automated deployment script for DigitalOcean and similar platforms
 
 ## 🔧 API Reference
 
 ### Webhook Endpoints
 
-- `POST /webhook` - Receive Microsoft Graph notifications
-- `GET /health` - Health check endpoint
-- `GET /subscriptions` - List active subscriptions
-- `POST /subscriptions` - Create new subscriptions
+- `POST /webhook` - Receive Microsoft Graph notifications (expects Graph notification format)
+- `GET /health` - Health check endpoint (returns JSON with service status)
 
 ### Data Ingestion Pipeline
 
@@ -346,12 +432,20 @@ print(f"Created {results['tables_created']} database tables")
 ```python
 from src.extractors.content_extractor import ContentExtractor
 
-# Initialize extractor
-extractor = ContentExtractor(access_token=token)
+# Initialize extractor (config is optional, needed for OCR)
+extractor = ContentExtractor(config=config, access_token=token)
 
-# Extract content from file
-content = extractor.extract_content(file_path, file_type)
-print(f"Extracted text: {content['text'][:100]}...")
+# Extract content from file bytes
+file_content = b"...your file bytes..."
+content = extractor.get_content_by_type(
+    file_content=file_content,
+    content_type="application/pdf",
+    file_extension="pdf",
+    file_path="document.pdf",
+    site_id="site-id",
+    item_id="item-id"
+)
+print(f"Extracted text: {content[:100]}...")
 ```
 
 ## 🧪 Development
@@ -359,8 +453,8 @@ print(f"Extracted text: {content['text'][:100]}...")
 ### Running Tests
 
 ```bash
-# Install test dependencies
-pip install -r requirements-test.txt
+# Install dependencies (tests use the same requirements.txt)
+pip install -r requirements.txt
 
 # Run all tests
 pytest
@@ -386,8 +480,10 @@ src/
 webhook/
 ├── webhook_server.py    # Main webhook server
 ├── notification_handler.py  # Process notifications
+├── document_processor.py    # Document processing logic
 ├── subscription_renewal.py  # Auto-renewal service
-└── setup_webhook.py     # Subscription management
+├── create_subscription.py  # Subscription management
+└── initialize_delta.py     # Delta token initialization
 
 tests/                   # Test suite
 config/                  # Configuration files
@@ -442,9 +538,10 @@ curl https://your-domain.com/health
 ### Logging
 
 Logs are written to:
-- Console output (INFO level)
-- `logs/sharepoint-sync.log` (all levels)
-- Docker logs (when containerized)
+- Console output (INFO level by default)
+- `data_ingestion.log` - Pipeline execution logs
+- Docker logs (when containerized, JSON format with rotation)
+- Log level controlled via `LOG_LEVEL` environment variable (DEBUG, INFO, WARNING, ERROR)
 
 ### Metrics
 
@@ -494,10 +591,16 @@ Monitor key metrics:
 3. **Webhook Not Receiving Notifications**
    ```bash
    # Check subscription status
-   python webhook/setup_webhook.py list
+   ACTION=list python webhook/create_subscription.py
+   
+   # Or in Docker:
+   docker-compose exec webhook-server bash -c "ACTION=list python webhook/create_subscription.py"
    
    # Test webhook endpoint
-   curl -X POST https://your-domain.com/webhook -d '{"test": "message"}'
+   curl -X POST https://yourdomain.com/webhook -H "Content-Type: application/json" -d '{"test": "message"}'
+   
+   # Check Caddy is routing correctly
+   docker-compose logs caddy
    ```
 
 ### Debug Mode
@@ -513,8 +616,9 @@ python src/data_ingestion_pipeline.py --verbose
 
 Check log files for detailed error information:
 - `data_ingestion.log` - Pipeline execution logs
-- `logs/sharepoint-sync.log` - Application logs
 - Docker logs: `docker-compose logs webhook-server`
+- Docker logs (all services): `docker-compose logs`
+- Caddy logs: `docker-compose logs caddy`
 
 ## 🤝 Contributing
 

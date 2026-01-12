@@ -185,8 +185,6 @@ create_env_file() {
     fi
 }
 
-# Caddy configuration removed - not being used in current deployment
-
 copy_application_files() {
     log_step "Copying application files..."
     
@@ -489,7 +487,7 @@ print_summary() {
     if grep -q "your-tenant-id-here" $APP_DIR/.env; then
         echo "   1. 🔴 IMPORTANT: Configure your Azure credentials in $APP_DIR/.env"
         echo "   2. Restart services: cd $APP_DIR && docker compose restart"
-        echo "   3. Create webhook subscriptions: cd $APP_DIR && docker compose exec webhook-server python webhook/setup_webhook.py create"
+        echo "   3. Create webhook subscriptions: cd $APP_DIR && docker compose exec webhook-server bash -c 'ACTION=create python webhook/create_subscription.py'"
     else
         echo "   1. ✅ Monitor logs for any issues"
         echo "   2. Test webhook functionality"

@@ -24,8 +24,10 @@ tests/
 
 Install test dependencies:
 ```bash
-pip install -r requirements-test.txt
+pip install -r requirements.txt
 ```
+
+Note: Test dependencies (pytest, pytest-cov) are included in the main `requirements.txt` file.
 
 ### Basic Test Execution
 
@@ -292,7 +294,7 @@ The test suite is designed to run in CI/CD environments:
 ### Common Issues
 
 1. **Import Errors**: Ensure the `src` directory is in the Python path
-2. **Missing Dependencies**: Install all requirements from `requirements-test.txt`
+2. **Missing Dependencies**: Install all requirements from `requirements.txt` (includes test dependencies)
 3. **Async Test Issues**: Use `@pytest.mark.asyncio` for async tests
 4. **Mock Issues**: Ensure mocks are properly configured and called
 

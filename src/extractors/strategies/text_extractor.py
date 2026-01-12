@@ -6,7 +6,14 @@ import logging
 from typing import Optional, List
 
 from .base_file_extractor import BaseFileExtractor
-from ...utils.exceptions import ContentExtractionError
+try:
+    from ...utils.exceptions import ContentExtractionError
+except ImportError:
+    # Fallback for when running tests or direct execution
+    import sys
+    from pathlib import Path
+    sys.path.append(str(Path(__file__).parent.parent.parent))
+    from utils.exceptions import ContentExtractionError
 
 logger = logging.getLogger(__name__)
 
